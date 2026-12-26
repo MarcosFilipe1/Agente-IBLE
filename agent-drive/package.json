@@ -1,0 +1,17 @@
+{
+  "name": "ible-agent-drive",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Google Drive connector for approved IBLE publishing and archival folders",
+  "type": "module",
+  "scripts": {
+    "drive:auth": "node src/authorize.mjs",
+    "drive:list": "node src/cli.mjs list",
+    "drive:find": "node src/cli.mjs find",
+    "drive:download": "node src/cli.mjs download",
+    "drive:archive": "node src/cli.mjs archive"
+  },
+  "dependencies": {
+    "googleapis": "^150.0.0"
+  }
+}
