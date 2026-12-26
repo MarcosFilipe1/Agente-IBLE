@@ -1,0 +1,17 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# Runtime data
+**/node_modules/
+**/downloads/
+**/__pycache__/
+**/*.py[cod]
+agent-publisher/state/
+**/*.log
+**/pairing-qr.png
+agent-insta/check.mjs.txt
