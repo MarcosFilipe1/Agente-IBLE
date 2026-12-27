@@ -40,19 +40,25 @@ node --version
 python3 --version
 ```
 
-## Levar o projeto ao Pi
+## Clonar o projeto no Pi
 
-Copie o projeto para uma pasta dedicada, por exemplo `~/Agente-ible`. Não copie `.env` por um repositório público nem cole credenciais no terminal compartilhado. Transfira os arquivos de configuração por SSH seguro e ajuste permissões:
+O repositório é privado. Configure no Pi uma chave SSH autorizada no GitHub e clone a `main`:
 
 ```bash
+git clone git@github.com:MarcosFilipe1/Agente-IBLE.git ~/Agente-ible
+cd ~/Agente-ible
+```
+
+Crie os arquivos `.env` a partir dos exemplos e preencha-os localmente. Não versione credenciais nem coloque tokens no comando de clone:
+
+```bash
+cp agent-drive/.env.example agent-drive/.env
+cp agent-whatsapp/.env.example agent-whatsapp/.env
+cp agent-insta/.env.example agent-insta/.env
 chmod 600 agent-drive/.env agent-whatsapp/.env agent-insta/.env
 ```
 
-Configure os `.env` no Pi com as credenciais existentes, sem alterar seus valores:
-
-- `agent-drive/.env`: Client ID, Client Secret, refresh token e IDs das pastas.
-- `agent-whatsapp/.env`: chave Evolution, dados do PostgreSQL, instância e JID do grupo.
-- `agent-insta/.env`: token de acesso, ID da conta e host/version da API já configurados.
+Preencha `agent-drive/.env` com OAuth e IDs do Drive, `agent-whatsapp/.env` com Evolution/PostgreSQL e `agent-insta/.env` com token/ID da conta. Guarde as credenciais fora do GitHub.
 
 No `agent-whatsapp/.env`, use `EVOLUTION_API_URL=http://127.0.0.1:8080` para o publicador local. Não configure encaminhamento da porta 8080 no roteador para a internet.
 
@@ -66,7 +72,25 @@ npm run drive:list
 
 Se o token de Drive não estiver disponível no Pi, execute `npm run drive:auth` nele e autorize a conta dedicada. O fluxo OAuth abre uma URL; a porta de retorno precisa continuar acessível no próprio Pi durante a autorização.
 
-## Subir WhatsApp e banco
+## Descobrir o grupo de aprovação
+
+Primeiro suba somente a Evolution e seus serviços de banco/cache:
+
+```bash
+cd ~/Agente-ible/agent-whatsapp
+docker compose up -d postgres redis evolution-api
+docker compose ps
+```
+
+Conecte a instância e liste os grupos. Copie o JID correspondente a `Diretores` para `WHATSAPP_APPROVAL_JID` no `.env`. Se ainda não definiu o grupo de publicação, copie também o JID de destino para `WHATSAPP_GROUP_JID`. `WHATSAPP_APPROVER_JIDS` pode ficar vazio para permitir que qualquer membro de `Diretores` aprove.
+
+```bash
+python3 send.py groups
+```
+
+Gere um token para `APPROVAL_WEBHOOK_TOKEN` e confira as senhas locais do PostgreSQL e Evolution no mesmo `.env` antes de iniciar o listener.
+
+## Subir WhatsApp, banco e aprovação
 
 ```bash
 cd ~/Agente-ible/agent-whatsapp
