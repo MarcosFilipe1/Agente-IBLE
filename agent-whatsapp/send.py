@@ -49,16 +49,17 @@ def required(name: str) -> str:
     return value
 
 
-def config() -> tuple[str, str, str]:
+def config() -> tuple[str, str, str, str, str]:
     url = required("EVOLUTION_API_URL")
     key = required("EVOLUTION_API_KEY")
-    group = required("WHATSAPP_GROUP_JID")
+    group = os.environ.get("WHATSAPP_GROUP_JID", "").strip()
     instance = required("EVOLUTION_INSTANCE")
-    return url.rstrip("/") + "/", key, group, instance
+    approval = os.environ.get("WHATSAPP_APPROVAL_JID", "").strip()
+    return url.rstrip("/") + "/", key, group, instance, approval
 
 
 def call(method: str, path: str, payload: dict | None = None) -> dict:
-    base, api_key, _, _ = config()
+    base, api_key, _, _, _ = config()
     body = None
     headers = {"apikey": api_key, "Accept": "application/json"}
     if payload is not None:
@@ -77,13 +78,23 @@ def call(method: str, path: str, payload: dict | None = None) -> dict:
 
 
 def destination_and_instance() -> tuple[str, str]:
-    _, _, group, instance = config()
+    return destination_and_instance_for("group")
+
+
+def destination_and_instance_for(target: str) -> tuple[str, str]:
+    _, _, group, instance, approval = config()
+    if target == "approval":
+        if not approval or approval.startswith("troque-"):
+            raise SystemExit("Configure WHATSAPP_APPROVAL_JID para usar o fluxo de aprovação.")
+        return approval, instance
+    if not group or group.startswith("troque-"):
+        raise SystemExit("Configure WHATSAPP_GROUP_JID para publicar no grupo.")
     return group, instance
 
 
-def send_text(text: str, dry_run: bool) -> None:
-    group, instance = destination_and_instance()
-    payload = {"number": group, "text": text}
+def send_text(text: str, dry_run: bool, target: str) -> None:
+    destination, instance = destination_and_instance_for(target)
+    payload = {"number": destination, "text": text}
     if dry_run:
         print(json.dumps({"endpoint": f"/message/sendText/{instance}", "payload": payload}, ensure_ascii=False, indent=2))
         return
@@ -91,15 +102,15 @@ def send_text(text: str, dry_run: bool) -> None:
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
-def send_media(file_path: str, caption: str, dry_run: bool) -> None:
-    group, instance = destination_and_instance()
+def send_media(file_path: str, caption: str, dry_run: bool, target: str) -> None:
+    destination, instance = destination_and_instance_for(target)
     path = Path(file_path).expanduser().resolve()
     if not path.is_file():
         raise SystemExit(f"Arquivo não encontrado: {path}")
     mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
     media_type = mime.split("/", 1)[0]
     payload = {
-        "number": group,
+        "number": destination,
         "mediatype": media_type,
         "mimetype": mime,
         "caption": caption,
@@ -114,21 +125,38 @@ def send_media(file_path: str, caption: str, dry_run: bool) -> None:
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
+def list_groups() -> None:
+    _, _, _, instance, _ = config()
+    groups = call("GET", f"/group/fetchAllGroups/{instance}?getParticipants=false")
+    if not isinstance(groups, list):
+        raise SystemExit("A Evolution API não retornou a lista de grupos esperada.")
+    for group in groups:
+        if isinstance(group, dict):
+            subject = str(group.get("subject") or "(sem nome)")
+            jid = str(group.get("id") or "")
+            print(f"{subject}\t{jid}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("groups", help="List group names and JIDs from the connected WhatsApp instance")
     text = sub.add_parser("text")
     text.add_argument("--text", required=True)
+    text.add_argument("--target", choices=("group", "approval"), default="group")
     text.add_argument("--dry-run", action="store_true")
     media = sub.add_parser("media")
     media.add_argument("--file", required=True)
     media.add_argument("--caption", default="")
+    media.add_argument("--target", choices=("group", "approval"), default="group")
     media.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
-    if args.command == "text":
-        send_text(args.text, args.dry_run)
+    if args.command == "groups":
+        list_groups()
+    elif args.command == "text":
+        send_text(args.text, args.dry_run, args.target)
     elif args.command == "media":
-        send_media(args.file, args.caption, args.dry_run)
+        send_media(args.file, args.caption, args.dry_run, args.target)
 
 
 if __name__ == "__main__":
@@ -136,3 +164,4 @@ if __name__ == "__main__":
         main()
     except KeyboardInterrupt:
         sys.exit("Interrompido.")
+

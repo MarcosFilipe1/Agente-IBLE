@@ -7,6 +7,11 @@ services:
       - "${EVOLUTION_PORT:-8080}:8080"
     env_file:
       - .env
+    environment:
+      WEBHOOK_GLOBAL_ENABLED: "true"
+      WEBHOOK_GLOBAL_URL: "http://agent-approval:8091/webhook/${APPROVAL_WEBHOOK_TOKEN:?Defina APPROVAL_WEBHOOK_TOKEN no .env}"
+      WEBHOOK_GLOBAL_WEBHOOK_BY_EVENTS: "false"
+      WEBHOOK_EVENTS_MESSAGES_UPSERT: "true"
     depends_on:
       postgres:
         condition: service_healthy
@@ -14,6 +19,27 @@ services:
         condition: service_started
     volumes:
       - evolution_instances:/evolution/instances
+    networks:
+      - ible-whatsapp
+
+  agent-approval:
+    build:
+      context: ..
+      dockerfile: agent-publisher/Dockerfile
+    container_name: ible-agent-approval
+    restart: unless-stopped
+    env_file:
+      - .env
+      - ../agent-drive/.env
+      - ../agent-insta/.env
+    environment:
+      EVOLUTION_API_URL: http://evolution-api:8080
+      APPROVAL_BIND: 0.0.0.0
+      APPROVAL_PORT: 8091
+    depends_on:
+      - evolution-api
+    volumes:
+      - approval_state:/app/agent-publisher/state
     networks:
       - ible-whatsapp
 
@@ -49,7 +75,9 @@ volumes:
   evolution_instances:
   evolution_postgres:
   evolution_redis:
+  approval_state:
 
 networks:
   ible-whatsapp:
     name: ible-whatsapp
+

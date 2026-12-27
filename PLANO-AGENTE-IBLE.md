@@ -2,7 +2,7 @@
 
 ## 1. Ideia central
 
-O Agente IBLE será o canal automatizado de comunicação da igreja.
+O Agente IBLE será o canal automatizado de comunicação da igreja e usará o WhatsApp para aprovar publicações.
 
 Ele deverá:
 
@@ -11,9 +11,9 @@ Ele deverá:
 - publicar os conteúdos no grupo da igreja no WhatsApp;
 - publicar os conteúdos no Instagram (feed, reels, carrossel e stories);
 - controlar datas, horários e status de cada publicação;
-- não responder mensagens, comentários ou directs.
+- ignorar conversas, comentários e directs que não sejam comandos de aprovação enviados por responsáveis autorizados.
 
-O agente terá função exclusivamente de publicação. Mensagens recebidas serão ignoradas e, quando necessário, apenas registradas para fins de monitoramento.
+O agente terá função exclusivamente de publicação e aprovação editorial. Mensagens recebidas serão ignoradas, exceto comandos explícitos de aprovação ou rejeição associados a uma prévia pendente e enviados por um JID autorizado.
 
 ## 2. Estratégia técnica
 
@@ -111,7 +111,7 @@ Encontrado no Drive
         ↓
 Rascunho criado (arte + legendas + mídias validadas)
         ↓
-Aguardando aprovação (painel humano)
+Aguardando aprovação (WhatsApp; JIDs autorizados)
         ↓
 Aprovado
         ↓
@@ -131,7 +131,7 @@ Publicando → Erro → Aguardando correção
 Esse agente também deve impedir:
 
 - publicação duplicada (trava de idempotência antes da chamada externa);
-- publicação sem aprovação final no painel;
+- publicação sem aprovação final recebida pelo WhatsApp de aprovadores autorizados;
 - arquivo inexistente, corrompido ou fora do formato/codec aceito;
 - canal não configurado;
 - publicação fora do horário permitido;
@@ -191,7 +191,7 @@ IBLE/
 Regras claras de aprovação (sem dupla aprovação ambígua):
 
 - colocar a subpasta em `01_A_Publicar/` indica apenas que a **arte está pronta** para o agente preparar o rascunho;
-- a **aprovação final** (revisão da arte, legendas, canais e horário) acontece obrigatoriamente no painel antes de qualquer disparo;
+- a **aprovação final** (revisão da arte, legendas, canais e horário) acontece no chat/grupo de aprovação do WhatsApp antes de qualquer disparo; somente JIDs autorizados podem aprovar ou rejeitar;
 - opcionalmente, uma planilha no Google Sheets pode atuar como calendário editorial apontando para as pastas/arquivos;
 - após a publicação concluída em todos os canais selecionados, o arquivo é movido para `JÁ USADAS/`;
 - compartilhar apenas as pastas necessárias com a conta dedicada do agente; o agente não acessará o Drive pessoal completo de membros.
@@ -205,7 +205,7 @@ Subpasta com arte e info colocada em 01_A_Publicar/
                       ↓
    Agente valida mídias e cria/organiza legendas
                       ↓
-       Responsável aprova no painel humano
+       Responsável aprova pelo WhatsApp
                       ↓
            Publicação entra na fila
                       ↓
@@ -228,7 +228,7 @@ Versão inicial enxuta (adequada ao volume de comunicados da igreja, com baixa s
 
 ```text
 Docker Compose (TZ=America/Sao_Paulo)
-├── App Agente IBLE (API + Agendador + Painel de aprovação + Módulo agent-insta)
+├── App Agente IBLE (API + Agendador + Webhook de aprovação WhatsApp + Módulo agent-insta)
 ├── Evolution API (WhatsApp)
 ├── PostgreSQL (registros, fila, logs e status por canal)
 └── Storage público HTTPS (Cloudflare R2, S3, Cloudinary ou endpoint público do servidor)
@@ -276,18 +276,27 @@ Instagram Feed: publicado (media_id=...)
 Instagram Story: erro (detalhe retornado pela API)
 ```
 
-## 8. Regra de não resposta
+## 8. Regra de não resposta e aprovação WhatsApp
 
-O Agente IBLE não deve:
+O Agente IBLE não deve responder ou interpretar mensagens comuns. A única exceção de entrada é o fluxo de aprovação:
+
+- a Evolution entrega eventos `MESSAGES_UPSERT` ao listener interno;
+- o listener considera mensagens somente no JID do grupo de aprovação; quando `WHATSAPP_APPROVER_JIDS` estiver preenchido, também exige que o remetente esteja nessa lista;
+- os únicos comandos aceitos são `APROVAR <código>` e `REJEITAR <código>` para um pedido pendente;
+- comandos fora do formato, textos comuns, mensagens de outros chats e mensagens enviadas pelo próprio número são ignorados;
+- cada aprovação é vinculada à prévia, arquivo, canais e legenda, expira em 24 horas e só pode ser consumida uma vez;
+- o agente envia confirmação apenas no chat/grupo de aprovação.
+
+Fora desse fluxo, o Agente IBLE não deve:
 
 - responder mensagens no WhatsApp;
 - responder comentários no Instagram;
 - responder directs;
-- iniciar conversas;
+- iniciar conversas fora do chat de aprovação;
 - interpretar perguntas dos membros;
 - enviar mensagens fora da fila aprovada.
 
-Ele só poderá executar ações de saída criadas pelo fluxo de publicação.
+Ele só poderá executar ações de saída criadas pelo fluxo de publicação após a aprovação válida no WhatsApp.
 
 ## 9. Proteções obrigatórias
 
@@ -322,7 +331,7 @@ Ele só poderá executar ações de saída criadas pelo fluxo de publicação.
 1. Criar/configurar a conta Google dedicada e compartilhar somente a pasta `IBLE/` com permissão de leitura.
 2. Ler subpastas de `01_A_Publicar/` (mídias + `info.txt`/planilha).
 3. Gerar o pacote de publicação (validando JPEG/MP4 e proporções).
-4. Exibir prévia no painel de aprovação e permitir editar, aprovar ou rejeitar.
+4. Enviar prévia ao chat/grupo de aprovação no WhatsApp e permitir aprovar ou rejeitar por comando autenticado.
 
 ### Fase 4 — Agendamento e Operação Contínua
 
@@ -359,5 +368,6 @@ Para o primeiro ciclo do projeto:
 - **Google Drive** será a fonte de materiais, com **staging HTTPS público** para servir mídias à Meta;
 - **PostgreSQL** será o registro central de publicações, status por canal e fila inicial;
 - **fuso `America/Sao_Paulo`** será obrigatório em todo agendamento;
-- um **painel simples de aprovação** será obrigatório antes do disparo;
+- a **aprovação pelo WhatsApp** será obrigatória antes do disparo, limitada a JIDs autorizados e com expiração de cada pedido;
 - nenhum módulo terá permissão para responder mensagens.
+

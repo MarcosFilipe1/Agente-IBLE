@@ -81,18 +81,24 @@ Confira o estado e os logs:
 docker compose logs --tail=100 evolution-api
 ```
 
+O mesmo Compose inicia o listener de aprovação WhatsApp. Antes disso, configure o JID de `Diretores` em `WHATSAPP_APPROVAL_JID` e um `APPROVAL_WEBHOOK_TOKEN` aleatório no `.env` de `agent-whatsapp/`. `WHATSAPP_APPROVER_JIDS` é opcional: vazio permite decisões de membros do grupo; preenchido restringe a lista aos JIDs informados. A URL do webhook usa o mesmo token.
+
+Se a instância WhatsApp já foi criada, atualize o webhook dela no Manager/API e habilite `MESSAGES_UPSERT`. As configurações globais da Evolution são aplicadas quando a instância é criada ([documentação de webhooks](https://github.com/evolution-foundation/evolution-docs/blob/main/docs/02-Configuration/Webhooks.md)).
+
 Depois confirme no Manager/API que a instância está `open`. Os volumes nomeados preservam sessão e banco após reiniciar containers. Faça backup periódico dos volumes e dos `.env`, guardando-os fora do cartão/SSD do Pi.
 
-## Publicar pelo coordenador
+## Solicitar aprovação e publicar
 
-O coordenador atual é executado após uma publicação ser aprovada; ele não fica monitorando o Drive em segundo plano. Ele envia aos canais informados e move a arte para `JÁ USADAS` quando todos os canais selecionados retornam sucesso.
+O listener recebe comandos do WhatsApp e dispara o coordenador somente depois de uma decisão autorizada. Para enviar uma prévia para aprovação:
 
 ```bash
-cd ~/Agente-ible/agent-publisher
-python3 publish.py --file-id ID_DO_ARQUIVO --channels whatsapp instagram-story --caption "Legenda aprovada"
+cd ~/Agente-ible/agent-whatsapp
+docker compose exec agent-approval python3 agent-publisher/approval.py request --file-id ID_DO_ARQUIVO --channels whatsapp instagram-story --caption "Legenda para revisão"
 ```
 
-O estado de idempotência fica em `agent-publisher/state/publications.json`. Preserve esse arquivo nos backups e não execute duas instâncias do coordenador ao mesmo tempo.
+O responsável responde `APROVAR CODIGO` ou `REJEITAR CODIGO` no chat/grupo configurado. O serviço registra as decisões em `agent-publisher/state/approvals.sqlite3` e chama `publish.py` apenas após aprovação. O coordenador ainda não monitora o Drive em segundo plano.
+
+Os estados ficam em `agent-publisher/state/approvals.sqlite3` e `publications.json`. Preserve esse diretório nos backups.
 
 ## Pendência antes de automatizar Instagram a partir do Drive
 
@@ -109,3 +115,4 @@ A API da Meta precisa conseguir baixar a mídia por uma URL pública HTTPS. Um a
 
 - [Docker Engine para Raspberry Pi OS](https://docs.docker.com/engine/install/raspberry-pi-os/)
 - [Imagem Evolution API no Docker Hub](https://hub.docker.com/r/evoapicloud/evolution-api/tags)
+

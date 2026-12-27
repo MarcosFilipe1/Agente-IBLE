@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -20,6 +21,7 @@ DRIVE = ROOT / "agent-drive"
 WHATSAPP = ROOT / "agent-whatsapp"
 INSTAGRAM = ROOT / "agent-insta"
 STATE_FILE = Path(__file__).resolve().parent / "state" / "publications.json"
+APPROVAL_DB = Path(__file__).resolve().parent / "state" / "approvals.sqlite3"
 CHANNELS = ("whatsapp", "instagram-story")
 
 
@@ -38,6 +40,36 @@ def save_state(state: dict) -> None:
     temporary = STATE_FILE.with_suffix(".tmp")
     temporary.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     os.replace(temporary, STATE_FILE)
+
+
+def require_approval(code: str, file_id: str, channels: list[str], caption: str) -> None:
+    if not APPROVAL_DB.is_file():
+        raise SystemExit("Publicação bloqueada: nenhum pedido de aprovação do WhatsApp foi encontrado.")
+    with sqlite3.connect(APPROVAL_DB, timeout=30) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        row = connection.execute(
+            "SELECT file_id, channels_json, caption, status, decided_by FROM approvals WHERE code=?",
+            (code.upper(),),
+        ).fetchone()
+        if row is None:
+            connection.rollback()
+            raise SystemExit("Publicação bloqueada: código de aprovação desconhecido.")
+        approved_file, approved_channels_json, approved_caption, status, decided_by = row
+        approved_channels = json.loads(approved_channels_json)
+        if status != "approved" or not decided_by:
+            connection.rollback()
+            raise SystemExit("Publicação bloqueada: o pedido não tem uma aprovação válida pendente de envio.")
+        if approved_file != file_id or set(approved_channels) != set(channels) or approved_caption != caption:
+            connection.rollback()
+            raise SystemExit("Publicação bloqueada: arquivo, canais ou legenda não correspondem ao pedido aprovado.")
+        changed = connection.execute(
+            "UPDATE approvals SET status='publishing' WHERE code=? AND status='approved'",
+            (code.upper(),),
+        ).rowcount
+        if changed != 1:
+            connection.rollback()
+            raise SystemExit("Publicação bloqueada: o pedido de aprovação já foi consumido.")
+        connection.commit()
 
 
 def run(label: str, command: list[str], cwd: Path) -> str:
@@ -85,6 +117,7 @@ def main() -> None:
     parser.add_argument("--file-id", required=True, help="ID do arquivo no Google Drive")
     parser.add_argument("--channels", nargs="+", choices=CHANNELS, required=True)
     parser.add_argument("--caption", default="", help="Legenda do WhatsApp; Stories não usam legenda")
+    parser.add_argument("--approval-code", required=True, help="Código aprovado pelo WhatsApp")
     parser.add_argument(
         "--retry-channel", action="append", choices=CHANNELS, default=[],
         help="Repetir um canal em estado needs_review depois de conferir que não publicou.",
@@ -95,6 +128,8 @@ def main() -> None:
         raise SystemExit("ID de arquivo inválido.")
     if "whatsapp" in args.channels and not args.caption.strip():
         raise SystemExit("Informe --caption quando o canal whatsapp estiver selecionado.")
+
+    require_approval(args.approval_code, args.file_id, list(dict.fromkeys(args.channels)), args.caption)
 
     state = load_state()
     item = state.setdefault(args.file_id, {"channels": {}, "archived": False})
@@ -154,3 +189,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
